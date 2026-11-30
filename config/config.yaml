@@ -1,0 +1,25 @@
+project:
+  name: smart-waste-sorting-assistant
+  random_seed: 42
+
+data:
+  dataset_root: data/raw/trashnet
+  split_dir: data/splits
+  classes:
+    - cardboard
+    - glass
+    - metal
+    - paper
+    - plastic
+    - trash
+  image_size: [128, 128]
+
+training:
+  test_size: 0.15
+  validation_size: 0.15
+  batch_size: 32
+  epochs: 30
+
+paths:
+  models_dir: models
+  reports_dir: reports

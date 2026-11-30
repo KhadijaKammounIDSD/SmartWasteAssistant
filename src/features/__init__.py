@@ -1,0 +1,1 @@
+"""Handcrafted visual descriptors."""

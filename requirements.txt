@@ -1,0 +1,16 @@
+numpy
+pandas
+matplotlib
+seaborn
+opencv-python
+scikit-image
+scikit-learn
+joblib
+jupyterlab
+ipykernel
+tensorflow
+streamlit
+Pillow
+PyYAML
+kagglehub
+ultralytics
