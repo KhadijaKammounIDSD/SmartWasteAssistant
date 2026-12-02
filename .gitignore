@@ -5,6 +5,12 @@ __pycache__/
 
 data/raw/
 data/processed/
+detection/images/
+detection/labels/
+detection/taco_image_sources.csv
+detection/taco_download_failures.txt
+runs/
+.ultralytics/
 models/
 reports/figures/*.png
 reports/tables/*.csv

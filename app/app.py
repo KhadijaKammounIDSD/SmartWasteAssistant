@@ -23,7 +23,7 @@ MODEL_OPTIONS = {
     "HSV histogram + KNN": "hsv_knn",
     "LBP + Random Forest": "lbp_rf",
     "CNN": "cnn",
-    "YOLOv8 waste detector": "yolo",
+    "YOLOv8 TACO object detector": "yolo",
 }
 
 
@@ -38,7 +38,7 @@ def main() -> None:
     st.title("Smart Waste Sorting Assistant")
     st.caption(
         "Classify a whole image or detect and localize waste objects. "
-        "YOLO requires a trained detector."
+        "The YOLO option uses TACO categories and requires trained weights."
     )
 
     uploaded_file = st.file_uploader(
