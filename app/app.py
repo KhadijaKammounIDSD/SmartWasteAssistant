@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 from utils import SUPPORTED_UPLOAD_TYPES, open_uploaded_image, project_root
 
@@ -12,6 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.data.dataset import read_split
 from src.inference.predict import load_inference_model, predict_image
 from src.inference.yolo import predict_yolo_image
 
@@ -41,43 +43,123 @@ def main() -> None:
         "The YOLO option uses TACO categories and requires trained weights."
     )
 
-    uploaded_file = st.file_uploader(
-        "Upload a waste image",
-        type=SUPPORTED_UPLOAD_TYPES,
-    )
     model_label = st.radio("Choose model", list(MODEL_OPTIONS))
-    if uploaded_file is None:
-        st.info("Upload an image to begin.")
+    model_name = MODEL_OPTIONS[model_label]
+    image_source = st.radio(
+        "Choose image source",
+        ["Test image", "Upload image"],
+        horizontal=True,
+    )
+    selected_test_image = None
+    selected_test_label = None
+    uploaded_file = None
+    if image_source == "Test image":
+        if model_name == "yolo":
+            test_images_dir = project_root() / "detection" / "images" / "test"
+            test_images = sorted(
+                path
+                for path in test_images_dir.rglob("*")
+                if path.is_file()
+                and path.suffix.lower().lstrip(".") in SUPPORTED_UPLOAD_TYPES
+            )
+            if not test_images:
+                st.error(f"No TACO test images found in {test_images_dir}.")
+                return
+            selected_test_image = st.selectbox(
+                "Choose a TACO detection test image",
+                test_images,
+                format_func=lambda path: str(path.relative_to(test_images_dir)),
+                key="taco_test_image",
+            )
+        else:
+            manifest_path = project_root() / "data" / "splits" / "test.csv"
+            try:
+                test_frame = read_split(manifest_path)
+            except (OSError, ValueError) as error:
+                st.error(f"Unable to load the TrashNet test manifest: {error}")
+                return
+
+            test_images = []
+            missing_count = 0
+            for row in test_frame.itertuples(index=False):
+                image_path = Path(row.filepath)
+                if not image_path.is_absolute():
+                    image_path = project_root() / image_path
+                if image_path.is_file():
+                    test_images.append((image_path, str(row.label)))
+                else:
+                    missing_count += 1
+            if missing_count:
+                st.warning(
+                    f"{missing_count} of {len(test_frame)} TrashNet test images are "
+                    "unavailable at the paths in data/splits/test.csv."
+                )
+            if not test_images:
+                st.error(
+                    "No TrashNet test images are accessible. Restore the dataset "
+                    "files or regenerate the fixed split manifest."
+                )
+                return
+            selected_test_image, selected_test_label = st.selectbox(
+                "Choose a TrashNet classification test image",
+                test_images,
+                format_func=lambda entry: entry[0].name,
+                key="trashnet_test_image",
+            )
+    else:
+        uploaded_file = st.file_uploader(
+            "Upload a waste image",
+            type=SUPPORTED_UPLOAD_TYPES,
+        )
+    if selected_test_image is None and uploaded_file is None:
+        st.info("Choose a test image or upload an image to begin.")
         return
 
     try:
-        image = open_uploaded_image(uploaded_file)
-    except ValueError as error:
-        st.error(str(error))
+        if selected_test_image is not None:
+            with Image.open(selected_test_image) as source_image:
+                image = source_image.convert("RGB")
+        else:
+            if uploaded_file is None:
+                st.info("Choose a test image or upload an image to begin.")
+                return
+            image = open_uploaded_image(uploaded_file)
+    except (OSError, ValueError) as error:
+        st.error(f"Unable to read the selected image: {error}")
         return
 
-    st.image(image, caption="Uploaded image", use_container_width=True)
+    if selected_test_image is None:
+        image_caption = "Uploaded image"
+    elif selected_test_label is None:
+        image_caption = f"TACO test image: {selected_test_image.name}"
+    else:
+        image_caption = f"TrashNet test image: {selected_test_image.name}"
+    st.image(image, caption=image_caption, use_container_width=True)
     if not st.button("Analyze image", type="primary"):
         return
 
-    temporary_path = project_root() / "app" / ".uploaded_image.png"
+    temporary_path = None
     try:
-        image.save(temporary_path, format="PNG")
-        model_name = MODEL_OPTIONS[model_label]
+        image_path = selected_test_image
+        if image_path is None:
+            temporary_path = project_root() / "app" / ".uploaded_image.png"
+            image.save(temporary_path, format="PNG")
+            image_path = temporary_path
         prediction_model = get_model(model_name)
         if model_name == "yolo":
             detections, result = predict_yolo_image(
-                temporary_path, prediction_model, confidence_threshold=0.25
+                image_path, prediction_model, confidence_threshold=0.25
             )
         else:
             predicted_class, score = predict_image(
-                temporary_path, prediction_model, model_name, CLASS_NAMES, IMAGE_SIZE
+                image_path, prediction_model, model_name, CLASS_NAMES, IMAGE_SIZE
             )
     except (OSError, ValueError, RuntimeError) as error:
         st.error(f"Unable to run inference: {error}")
         return
     finally:
-        temporary_path.unlink(missing_ok=True)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
     if model_name == "yolo":
         if result is None:
@@ -106,7 +188,18 @@ def main() -> None:
                 use_container_width=True,
             )
     else:
-        st.success(f"Predicted category: {predicted_class.upper()}")
+        if selected_test_label is None:
+            st.success(f"Predicted category: {predicted_class.upper()}")
+        elif predicted_class.casefold() == selected_test_label.casefold():
+            st.success(
+                f"Correct prediction: {predicted_class.upper()} "
+                f"(ground truth: {selected_test_label.upper()})"
+            )
+        else:
+            st.warning(
+                f"Predicted: {predicted_class.upper()} · "
+                f"Ground truth: {selected_test_label.upper()}"
+            )
         st.metric("Model confidence", f"{score:.2%}")
     st.caption(
         "Predictions do not establish exact material "

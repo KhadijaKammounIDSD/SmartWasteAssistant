@@ -36,15 +36,73 @@ manifests are in `data\splits\`:
 - `validation.csv` is used for model selection.
 - `test.csv` is held out for final evaluation.
 
-Choose **HOG + SVM**, **HSV histogram + KNN**, **LBP + Random Forest**, or
-**CNN** in the Streamlit app to classify an uploaded image. The saved CNN model
-is `models\cnn\waste_cnn.keras`; the classical model files are under
-`models\traditional\`.
+In the Streamlit app, choose **HOG + SVM**, **HSV histogram + KNN**,
+**LBP + Random Forest**, or **CNN** to classify a TrashNet test image or an
+uploaded image. The test selector reads the held-out images and labels from
+`data\splits\test.csv`; the dataset files must exist at the manifest paths.
+The app compares a test prediction with its ground-truth label. Use validation
+data—not repeated experimentation on the held-out test set—to choose models.
+The saved CNN model is `models\cnn\waste_cnn.keras`; the classical model files
+are under `models\traditional\`.
 
 The classification experiments and training workflow are documented in
 `notebooks\00_dataset_exploration.ipynb` through
 `notebooks\06_model_comparison.ipynb`. These models predict one label for the
 entire image; they do not return object locations.
+
+### Improving classification performance
+
+The recorded TrashNet test results are a baseline, not a guarantee for photos
+from a different camera or setting:
+
+| Model | Accuracy | Macro-F1 |
+|---|---:|---:|
+| HSV histogram + KNN | 69.7% | 68.1% |
+| HOG + SVM | 61.6% | 60.2% |
+| LBP + Random Forest | 59.7% | 56.7% |
+| CNN trained from scratch | 53.7% | 45.3% |
+
+Prioritize these steps before changing the final test set or reporting an
+improvement:
+
+1. Use the existing validation split to inspect per-class precision, recall,
+   F1, and confusion matrices. The TrashNet test split is imbalanced (for
+   example, 21 `trash` images versus 89 `paper` images), so macro-F1 and
+   per-class recall matter in addition to accuracy.
+2. Compare the small CNN trained from scratch with transfer learning from a
+   pretrained image backbone. Tune unfreezing, learning rate, and regularization
+   on validation data. Check class ordering and preprocessing carefully when
+   loading or exporting weights.
+3. Try class-weighted loss or balanced sampling, plus realistic training-only
+   augmentation for lighting, crop, scale, and background variation. Avoid
+   transformations that change material identity or create unrealistic images.
+4. Treat the hand-crafted models as baselines. HSV histograms discard layout
+   and can mistake backgrounds for material; HOG and LBP also have limited
+   semantic understanding. Compare alternatives on the same fixed validation
+   split rather than assuming one descriptor can generalize to arbitrary photos.
+5. To measure performance on genuinely unseen photos, collect and label a
+   separate, representative set from the cameras, backgrounds, object sizes,
+   lighting, and scenes where the app will be used. Keep it separate from
+   training and validation; evaluate it once after model selection. TrashNet
+   contains mostly isolated material examples and cannot by itself establish
+   performance on cluttered scenes.
+
+### Improving YOLO detection
+
+The recorded 20-epoch YOLOv8n TACO run reaches validation mAP50 of about 15.2%
+and mAP50-95 of about 11.8% at its final epoch. This is a weak detection
+baseline; these are validation metrics, not a measurement of arbitrary
+uploaded-photo performance. Prioritize checking annotated boxes, class
+frequency, and small or crowded objects; review false positives and missed
+objects on validation examples. Then compare a larger pretrained detector,
+training duration, image size, and augmentation using validation mAP and
+per-class results. Tune inference confidence and other thresholds on validation
+data as a precision/recall trade-off, not by guessing or tuning against test
+images. For uploaded scenes outside TACO's distribution, collect and label
+representative scenes and include them in a proper train/validation workflow.
+The TACO 28-class taxonomy is different from the six TrashNet material classes,
+so detector predictions are not directly interchangeable with classifier
+labels.
 
 ## 2. Object detection with TACO and YOLOv8
 
@@ -53,10 +111,11 @@ bounding boxes are converted into YOLO format using the dataset's 28 official
 supercategories. These labels differ from the six TrashNet classes, so TACO
 detection and TrashNet classification are separate tasks and datasets.
 
-After training, choose **YOLOv8 TACO object detector** in the Streamlit app. It
-loads `models\yolo\best.pt` and displays each detected TACO category, confidence
-score, and bounding box. The trained detector weights are not included in this
-repository.
+After training, choose **YOLOv8 TACO object detector** in the Streamlit app.
+Its test-image selector reads from `detection\images\test\`; uploads are also
+supported. It loads `models\yolo\best.pt` and displays each detected TACO
+category, confidence score, and bounding box. The trained detector weights are
+not included in this repository.
 
 ### Prepare the TACO dataset
 
