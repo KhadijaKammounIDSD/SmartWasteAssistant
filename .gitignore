@@ -11,7 +11,8 @@ detection/taco_image_sources.csv
 detection/taco_download_failures.txt
 runs/
 .ultralytics/
-models/
+# Root-level trained artifacts only; src/models/ holds source code.
+/models/
 reports/figures/*.png
 reports/tables/*.csv
 

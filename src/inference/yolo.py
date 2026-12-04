@@ -1,9 +1,14 @@
 """YOLO object-detection loading and prediction helpers."""
 
 from pathlib import Path
+import json
 import os
 import shutil
 from typing import Any, TypedDict
+
+
+INFERENCE_CONFIG_NAME = "inference.json"
+DEFAULT_CONFIDENCE = 0.25
 
 
 class Detection(TypedDict):
@@ -63,23 +68,47 @@ def load_yolo_model(weights_path: str | Path) -> Any:
             "YOLO inference requires ultralytics. Install project dependencies "
             "with `pip install -r requirements.txt`."
         ) from error
-    return YOLO(str(path))
+    model = YOLO(str(path))
+    model.inference_config = load_inference_config(path)
+    return model
+
+
+def load_inference_config(weights_path: str | Path) -> dict[str, Any]:
+    """Read the settings saved by scripts/train_yolo.py next to the weights.
+
+    ``conf`` is the threshold that maximized mean F1 on the validation split and
+    ``imgsz`` is the training resolution. Older weights without the file fall
+    back to Ultralytics' defaults.
+    """
+    config_path = Path(weights_path).with_name(INFERENCE_CONFIG_NAME)
+    if config_path.is_file():
+        return json.loads(config_path.read_text(encoding="utf-8"))
+    return {}
 
 
 def predict_yolo_image(
     image_path: str | Path,
     model: Any,
-    confidence_threshold: float = 0.25,
+    confidence_threshold: float | None = None,
+    image_size: int | None = None,
 ) -> tuple[list[Detection], Any]:
-    """Return detected class names, confidence scores, boxes, and the raw result."""
+    """Return detected class names, confidence scores, boxes, and the raw result.
+
+    When ``confidence_threshold`` or ``image_size`` is omitted, the values tuned
+    during training (``models/yolo/inference.json``) are used.
+    """
+    config = getattr(model, "inference_config", {}) or {}
+    if confidence_threshold is None:
+        confidence_threshold = float(config.get("conf", DEFAULT_CONFIDENCE))
     if not 0.0 <= confidence_threshold <= 1.0:
         raise ValueError("confidence_threshold must be between 0 and 1")
+    options: dict[str, Any] = {"conf": confidence_threshold, "verbose": False}
+    if image_size or config.get("imgsz"):
+        options["imgsz"] = int(image_size or config["imgsz"])
+    if config.get("iou"):
+        options["iou"] = float(config["iou"])
 
-    results = model.predict(
-        source=str(image_path),
-        conf=confidence_threshold,
-        verbose=False,
-    )
+    results = model.predict(source=str(image_path), **options)
     if not results:
         return [], None
 

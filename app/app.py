@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 
 from utils import SUPPORTED_UPLOAD_TYPES, open_uploaded_image, project_root
 
@@ -15,17 +15,19 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.data.dataset import read_split
 from src.inference.predict import load_inference_model, predict_image
-from src.inference.yolo import predict_yolo_image
+from src.inference.yolo import DEFAULT_CONFIDENCE, predict_yolo_image
 
 
 CLASS_NAMES = ["cardboard", "glass", "metal", "paper", "plastic", "trash"]
 IMAGE_SIZE = (128, 128)
 MODEL_OPTIONS = {
+    "CNN transfer learning (pretrained EfficientNetV2)": "transfer",
+    "CNN (trained from scratch)": "cnn",
+    "HSV + HOG + LBP + SVM": "combined_svm",
     "HOG + SVM": "hog_svm",
     "HSV histogram + KNN": "hsv_knn",
     "LBP + Random Forest": "lbp_rf",
-    "CNN": "cnn",
-    "YOLOv8 TACO object detector": "yolo",
+    "YOLO TACO object detector": "yolo",
 }
 
 
@@ -118,7 +120,7 @@ def main() -> None:
     try:
         if selected_test_image is not None:
             with Image.open(selected_test_image) as source_image:
-                image = source_image.convert("RGB")
+                image = ImageOps.exif_transpose(source_image).convert("RGB")
         else:
             if uploaded_file is None:
                 st.info("Choose a test image or upload an image to begin.")
@@ -135,6 +137,28 @@ def main() -> None:
     else:
         image_caption = f"TrashNet test image: {selected_test_image.name}"
     st.image(image, caption=image_caption, use_container_width=True)
+
+    confidence_threshold = None
+    if model_name == "yolo":
+        try:
+            detector_config = getattr(get_model("yolo"), "inference_config", {}) or {}
+        except (OSError, ValueError, RuntimeError) as error:
+            st.error(f"Unable to load the YOLO detector: {error}")
+            return
+        tuned = float(detector_config.get("conf", DEFAULT_CONFIDENCE))
+        confidence_threshold = st.slider(
+            "Detection confidence threshold",
+            min_value=0.01,
+            max_value=0.95,
+            value=round(tuned, 2),
+            step=0.01,
+            help=(
+                "The default is the threshold that maximized mean F1 on the TACO "
+                "validation split. Lower it to find more objects (more false "
+                "alarms); raise it for fewer, more certain detections."
+            ),
+        )
+
     if not st.button("Analyze image", type="primary"):
         return
 
@@ -148,7 +172,7 @@ def main() -> None:
         prediction_model = get_model(model_name)
         if model_name == "yolo":
             detections, result = predict_yolo_image(
-                image_path, prediction_model, confidence_threshold=0.25
+                image_path, prediction_model, confidence_threshold=confidence_threshold
             )
         else:
             predicted_class, score = predict_image(
@@ -165,7 +189,10 @@ def main() -> None:
         if result is None:
             st.info("The detector returned no results.")
         elif not detections:
-            st.image(image, caption="No objects detected at confidence 0.25")
+            st.image(
+                image,
+                caption=f"No objects detected at confidence {confidence_threshold:.2f}",
+            )
         else:
             st.image(
                 result.plot(),

@@ -66,3 +66,23 @@ def extract_lbp_histogram(
     histogram, _ = np.histogram(lbp.ravel(), bins=np.arange(0, bins + 1), range=(0, bins))
     total = histogram.sum()
     return (histogram / total if total else histogram).astype(np.float32)
+
+
+FEATURE_EXTRACTORS = {
+    "hsv": lambda image: extract_color_histogram(image, color_space="hsv"),
+    "hog": extract_hog,
+    "lbp": extract_lbp_histogram,
+}
+
+
+def extract_features(image: np.ndarray, kind: str) -> np.ndarray:
+    """Extract one descriptor (``"hsv"``) or a concatenation (``"hsv+hog+lbp"``).
+
+    Training, evaluation, and the app all call this function so the feature
+    layout is identical everywhere.
+    """
+    parts = [part.strip().lower() for part in kind.split("+")]
+    unknown = [part for part in parts if part not in FEATURE_EXTRACTORS]
+    if unknown:
+        raise ValueError(f"Unsupported feature type(s): {unknown}")
+    return np.concatenate([FEATURE_EXTRACTORS[part](image) for part in parts]).astype(np.float32)
