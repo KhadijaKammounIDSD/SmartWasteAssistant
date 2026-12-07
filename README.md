@@ -60,6 +60,8 @@ variable; split membership never changes.
 ```powershell
 # Model selection on the validation split only:
 python scripts\train_classifiers.py --models traditional cnn transfer
+# Train only one traditional classifier without overwriting the others:
+python scripts\train_classifiers.py --models traditional --traditional-models combined_svm
 # Once all choices are final, score the held-out test split a single time:
 python scripts\train_classifiers.py --models traditional cnn transfer --skip-training --evaluate-test
 ```

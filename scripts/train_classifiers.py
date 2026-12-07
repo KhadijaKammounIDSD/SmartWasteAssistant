@@ -113,15 +113,19 @@ def feature_matrices(frames, kinds):
     return matrices
 
 
-def train_traditional(frames) -> list[str]:
-    kinds = sorted({MODEL_FEATURES[name] for name, _, _ in TRADITIONAL_EXPERIMENTS})
+def train_traditional(frames, model_names: list[str] | None = None) -> list[str]:
+    experiments = [
+        experiment for experiment in TRADITIONAL_EXPERIMENTS
+        if model_names is None or experiment[0] in model_names
+    ]
+    kinds = sorted({MODEL_FEATURES[name] for name, _, _ in experiments})
     start = time.time()
     matrices = feature_matrices({s: frames[s] for s in ("train", "validation")}, kinds)
     log(f"Extracted hand-crafted features in {time.time() - start:.0f}s")
     y_train = frames["train"]["label"].to_numpy()
     y_val = frames["validation"]["label"].to_numpy()
     selections = []
-    for name, display, family in TRADITIONAL_EXPERIMENTS:
+    for name, display, family in experiments:
         kind = MODEL_FEATURES[name]
         x_train, x_val = matrices["train"][kind], matrices["validation"][kind]
         best = None
@@ -146,7 +150,7 @@ def train_traditional(frames) -> list[str]:
     tables = REPORTS_DIR / "tables"
     tables.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(selections).to_csv(tables / "traditional_model_selection.csv", index=False)
-    return [name for name, _, _ in TRADITIONAL_EXPERIMENTS]
+    return [name for name, _, _ in experiments]
 
 
 # --------------------------------------------------------------------------- #
@@ -266,6 +270,12 @@ def parse_args():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--models", nargs="+", default=["traditional", "transfer"],
                         choices=["traditional", "cnn", "transfer"])
+    parser.add_argument(
+        "--traditional-models",
+        nargs="+",
+        choices=[name for name, _, _ in TRADITIONAL_EXPERIMENTS],
+        help="Train only these traditional classifiers; defaults to all four.",
+    )
     parser.add_argument("--dataset-root", type=Path, default=None)
     parser.add_argument("--backbone", default="efficientnetv2b0")
     parser.add_argument("--image-size", type=int, nargs=2, default=[224, 224])
@@ -293,8 +303,11 @@ def main() -> None:
     names = []
     for kind in args.models:
         if kind == "traditional":
-            names.extend(train_traditional(frames) if not args.skip_training
-                         else [n for n, _, _ in TRADITIONAL_EXPERIMENTS])
+            traditional_names = args.traditional_models or [
+                n for n, _, _ in TRADITIONAL_EXPERIMENTS
+            ]
+            names.extend(train_traditional(frames, traditional_names) if not args.skip_training
+                         else traditional_names)
         else:
             names.append(train_keras(frames, kind, args) if not args.skip_training else kind)
     if args.evaluate_test:
